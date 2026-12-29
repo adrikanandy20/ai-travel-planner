@@ -144,13 +144,18 @@ export default function Home() {
     setPlanning(true);
 
     try {
-      const response = await fetch("/api/itinerary", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(tripToPlan),
-      });
+      const {
+  data: { session },
+} = await supabase.auth.getSession();
+
+const response = await fetch("/api/itinerary", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${session?.access_token ?? ""}`,
+  },
+  body: JSON.stringify(tripToPlan),
+});
 
       const data = (await response.json()) as
         | Itinerary
