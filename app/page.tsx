@@ -18,6 +18,23 @@ type SavedTrip = Trip & {
   created_at: string;
 };
 
+type ItineraryDay = {
+  day: number;
+  title: string;
+  morning: string;
+  afternoon: string;
+  evening: string;
+  food: string;
+  tip: string;
+  estimatedCost: number;
+};
+
+type Itinerary = Trip & {
+  totalEstimatedCost: number;
+  itineraryDays: ItineraryDay[];
+  note: string;
+};
+
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [email, setEmail] = useState("");
@@ -33,8 +50,10 @@ export default function Home() {
   const [interests, setInterests] = useState("");
   const [error, setError] = useState("");
   const [trip, setTrip] = useState<Trip | null>(null);
+  const [itinerary, setItinerary] = useState<Itinerary | null>(null);
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
   const [saving, setSaving] = useState(false);
+  const [planning, setPlanning] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -52,7 +71,6 @@ export default function Home() {
 
   useEffect(() => {
     if (!user) {
-      
       return;
     }
 
@@ -117,7 +135,45 @@ export default function Home() {
   async function handleSignOut() {
     await supabase.auth.signOut();
     setTrip(null);
+    setItinerary(null);
+    setSavedTrips([]);
     setAuthMessage("You are logged out.");
+  }
+
+  async function generateItinerary(tripToPlan: Trip) {
+    setPlanning(true);
+
+    try {
+      const response = await fetch("/api/itinerary", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(tripToPlan),
+      });
+
+      const data = (await response.json()) as
+        | Itinerary
+        | { error?: string };
+
+      if (!response.ok) {
+        throw new Error(
+          "error" in data && data.error
+            ? data.error
+            : "Could not create the itinerary. Please try again."
+        );
+      }
+
+      setItinerary(data as Itinerary);
+    } catch (planningError) {
+      setError(
+        planningError instanceof Error
+          ? planningError.message
+          : "Could not create the itinerary. Please try again."
+      );
+    } finally {
+      setPlanning(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -167,6 +223,7 @@ export default function Home() {
 
     setSaving(true);
     setError("");
+    setItinerary(null);
 
     const { data, error: insertError } = await supabase
       .from("trips")
@@ -183,17 +240,28 @@ export default function Home() {
 
     setTrip(newTrip);
     setSavedTrips((previous) => [data as SavedTrip, ...previous]);
+    await generateItinerary(newTrip);
   }
 
-  function reopenTrip(savedTrip: SavedTrip) {
-    setDestination(savedTrip.destination);
-    setDays(String(savedTrip.days));
-    setBudget(String(savedTrip.budget));
-    setTravellers(String(savedTrip.travellers));
-    setStyle(savedTrip.style);
-    setInterests(savedTrip.interests ?? "");
-    setTrip(savedTrip);
+  async function reopenTrip(savedTrip: SavedTrip) {
+    const reopenedTrip: Trip = {
+      destination: savedTrip.destination,
+      days: savedTrip.days,
+      budget: Number(savedTrip.budget),
+      travellers: savedTrip.travellers,
+      style: savedTrip.style,
+      interests: savedTrip.interests ?? "",
+    };
+
+    setDestination(reopenedTrip.destination);
+    setDays(String(reopenedTrip.days));
+    setBudget(String(reopenedTrip.budget));
+    setTravellers(String(reopenedTrip.travellers));
+    setStyle(reopenedTrip.style);
+    setInterests(reopenedTrip.interests);
+    setTrip(reopenedTrip);
     setError("");
+    await generateItinerary(reopenedTrip);
   }
 
   async function deleteTrip(id: string) {
@@ -399,10 +467,14 @@ export default function Home() {
 
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || planning}
             className="w-full rounded-lg bg-zinc-900 px-4 py-3 font-medium text-white disabled:opacity-60"
           >
-            {saving ? "Saving..." : "Plan and save my trip"}
+            {saving
+              ? "Saving..."
+              : planning
+                ? "Planning..."
+                : "Plan and save my trip"}
           </button>
         </form>
 
@@ -417,8 +489,80 @@ export default function Home() {
             <p>Travellers: {trip.travellers}</p>
             <p>Travel style: {trip.style}</p>
             {trip.interests && <p>Interests: {trip.interests}</p>}
-            <p className="mt-3 text-sm text-zinc-600">
-              Saved. AI planning will be added in a later step.
+          </section>
+        )}
+
+        {planning && (
+          <p className="mt-6 rounded-xl bg-blue-50 p-4 text-blue-800">
+            Planning your trip...
+          </p>
+        )}
+
+        {itinerary && (
+          <section className="mt-8">
+            <h2 className="text-2xl font-bold">
+              Your {itinerary.days}-day {itinerary.destination} plan
+            </h2>
+
+            <div className="mt-4 rounded-xl bg-emerald-50 p-4">
+              <p>
+                Estimated total:{" "}
+                <strong>
+                  ₹
+                  {itinerary.totalEstimatedCost.toLocaleString("en-IN")}
+                </strong>
+              </p>
+              <p>
+                Your budget:{" "}
+                <strong>
+                  ₹{Number(itinerary.budget).toLocaleString("en-IN")}
+                </strong>
+              </p>
+              <p className="mt-2 text-sm text-zinc-700">
+                {itinerary.totalEstimatedCost <= itinerary.budget
+                  ? `This estimate is ₹${(
+                      itinerary.budget - itinerary.totalEstimatedCost
+                    ).toLocaleString("en-IN")} under your budget.`
+                  : `This estimate is ₹${(
+                      itinerary.totalEstimatedCost - itinerary.budget
+                    ).toLocaleString("en-IN")} over your budget.`}
+              </p>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {itinerary.itineraryDays.map((day) => (
+                <article
+                  key={day.day}
+                  className="rounded-xl border border-zinc-200 p-4"
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <h3 className="text-lg font-semibold">{day.title}</h3>
+                    <p className="shrink-0 rounded-full bg-zinc-100 px-3 py-1 text-sm font-medium">
+                      Est. ₹{day.estimatedCost.toLocaleString("en-IN")}
+                    </p>
+                  </div>
+
+                  <p className="mt-3">
+                    <strong>Morning:</strong> {day.morning}
+                  </p>
+                  <p className="mt-2">
+                    <strong>Afternoon:</strong> {day.afternoon}
+                  </p>
+                  <p className="mt-2">
+                    <strong>Evening:</strong> {day.evening}
+                  </p>
+                  <p className="mt-2">
+                    <strong>Food:</strong> {day.food}
+                  </p>
+                  <p className="mt-2 text-sm text-zinc-600">
+                    <strong>Tip:</strong> {day.tip}
+                  </p>
+                </article>
+              ))}
+            </div>
+
+            <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {itinerary.note}
             </p>
           </section>
         )}
