@@ -506,8 +506,17 @@ const response = await fetch("/api/itinerary", {
         {itinerary && (
           <section className="mt-8">
             <h2 className="text-2xl font-bold">
-              Your {itinerary.days}-day {itinerary.destination} plan
+              Your {itinerary.days}
+              -day {itinerary.destination} plan
             </h2>
+            <button
+  type="button"
+  onClick={() => trip && generateItinerary(trip)}
+  disabled={planning}
+  className="mt-4 rounded-lg border border-zinc-300 bg-white px-4 py-2 font-medium disabled:opacity-60"
+>
+  {planning ? "Planning a new one..." : "🔄 Regenerate plan"}
+</button>
 
             <div className="mt-4 rounded-xl bg-emerald-50 p-4">
               <p>
